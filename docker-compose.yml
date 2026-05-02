@@ -1,0 +1,105 @@
+version: '3.8'
+
+services:
+  rabbitmq:
+    image: rabbitmq:3.12-management-alpine
+    container_name: rabbitmq
+    ports:
+      - '5672:5672'
+      - '15672:15672'
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - microservices
+
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - microservices
+
+  producer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP_NAME: producer
+    container_name: producer
+    ports:
+      - '3000:3000'
+    env_file:
+      - .env
+    environment:
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      PRODUCER_PORT: 3000
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - microservices
+    restart: on-failure
+
+  consumer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP_NAME: consumer
+    container_name: consumer
+    env_file:
+      - .env
+    environment:
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      TELEGRAM_SERVICE_URL: http://telegram-service:3002
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - microservices
+    restart: on-failure
+
+  telegram-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP_NAME: telegram-service
+    container_name: telegram-service
+    ports:
+      - '3002:3002'
+    env_file:
+      - .env
+    environment:
+      TELEGRAM_SERVICE_PORT: 3002
+    networks:
+      - microservices
+    restart: on-failure
+
+volumes:
+  rabbitmq_data:
+  redis_data:
+
+networks:
+  microservices:
+    driver: bridge
